@@ -1,33 +1,21 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import SearchInput from './components/SearchInput'
 import UserCard from './components/UserCard'
 import axios from 'axios'
-import ReactModal from 'react-modal'
-import { ToastContainer} from 'react-toastify'
-import 'react-toastify/dist/ReactToastify.css'
-import { motion } from 'framer-motion'
-import { CircularProgress } from '@mui/material'
-import { useAuth } from './context/AuthContext'
 
 export default function App() {
   const [usuarios, setUsuarios] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [modalAbierto, setModalAbierto] = useState(false)
-  const [usuarioSeleccionado, setUsuarioSeleccionado] = useState(null)
-  
-
-  const { logout } = useAuth()
-
-  const [buscando, setBuscando] = useState(false)
-
   const [filtrados, setFiltrados] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [selectedUser, setSelectedUser] = useState(null)
+  const timeoutRef = useRef(null)
 
   const API_URL = 'http://localhost:3001'
 
   const obtenerUsuarios = async () => {
     try {
       const response = await axios.get(`${API_URL}/usuarios`)
-
       setUsuarios(response.data)
       setFiltrados(response.data)
     } catch (error) {
@@ -39,132 +27,119 @@ export default function App() {
 
   useEffect(() => {
     obtenerUsuarios()
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current)
+    }
   }, [])
 
-  const filtrarUsuarios = useCallback(
-    (query) => {
-      setBuscando(true)
-      setTimeout(() => {
-        const q = query.trim().toLowerCase()
-        const resultados = usuarios.filter((usuario) =>
-          [
-            usuario.nombre,
-            usuario.apellidos,
-            usuario.intereses,
-            usuario.perfil,
-            usuario.correo,
-          ].some((campo) => String(campo).toLowerCase().includes(q))
-        )
-
-        setFiltrados(resultados)
-        setBuscando(false)
-        if (resultados.length === 0) {
-          toast.info(
-            'No se encontraron usuarios que coincidan con la búsqueda.',
-            {
-              position: 'top-right',
-              autoClose: 3000,
-              hideProgressBar: false,
-              closeOnClick: true,
-              pauseOnHover: true,
-              draggable: true,
-              progress: undefined,
-              theme: 'light',
-            }
-          )
-        }
-      }, 2000)
-    },
-    [usuarios]
-  )
-
-  const abrirModal = (usuario) => {
-    setUsuarioSeleccionado(usuario)
-    setModalAbierto(true)
+  const filtrarUsuarios = (query) => {
+    setSearchLoading(true)
+    
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current)
+    }
+    
+    timeoutRef.current = setTimeout(() => {
+      const q = query.trim().toLowerCase()
+      if (!q) {
+        setFiltrados(usuarios)
+        setSearchLoading(false)
+        return
+      }
+      
+      const resultados = usuarios.filter((usuario) =>
+        [
+          usuario.nombre,
+          usuario.apellidos,
+          usuario.ocupacion,
+          usuario.perfil,
+          usuario.correo,
+        ].some((campo) => String(campo).toLowerCase().includes(q))
+      )
+      
+      setFiltrados(resultados)
+      setSearchLoading(false)
+    }, 500)
   }
-
-  const cerrarModal = () => {
-    setModalAbierto(false)
-    setUsuarioSeleccionado(null)
-  }
-
 
   return (
     <div className="min-h-screen bg-gray-100 p-4">
-      <button className='bg-red-500 text-white px-4 py-2 rounded' onClick={logout}>logout</button>
       <h1 className="text-2xl font-bold mb-4 text-center">
-        Buscador interactivo
+        Buscador de usuarios
       </h1>
       <div className="max-w-md mx-auto mb-6">
         <SearchInput onSearch={filtrarUsuarios} />
       </div>
 
-      {loading && (
+      {loading ? (
         <div className="flex justify-center items-center my-10">
-          <CircularProgress />
+          <p>Cargando usuarios...</p>
         </div>
-      )}
-
-      {buscando && (
+      ) : searchLoading ? (
         <div className="flex justify-center items-center my-10">
-          <CircularProgress color="primary" />
+          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
         </div>
-      )}
-      {!buscando && (
+      ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {Array.isArray(filtrados) &&
+          {filtrados.length > 0 ? (
             filtrados.map((usuario) => (
-              <UserCard
-                onClick={() => abrirModal(usuario)}
-                key={usuario.id}
-                usuario={usuario}
-              />
-            ))}
+              <div 
+                key={usuario.id} 
+                onClick={() => setSelectedUser(usuario)}
+                className="cursor-pointer"
+              >
+                <UserCard usuario={usuario} />
+              </div>
+            ))
+          ) : (
+            <p className="col-span-full text-center">No se encontraron usuarios</p>
+          )}
         </div>
       )}
 
-      <ReactModal
-        isOpen={modalAbierto}
-        onRequestClose={cerrarModal}
-        className="bg-white p-6 rounded shadow-lg max-w-md mx-auto mt-20 outline-none transition-all"
-        overlayClassName="fixed inset-0 bg-black/50 bg-opacity-50 flex items-center justify-center"
-      >
-        {usuarioSeleccionado && (
-          <motion.div
-            className="text-center"
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.3 }}
+      {/* Modal para detalles de usuario */}
+      {selectedUser && (
+        <div 
+          className="fixed inset-0 bg-gray-900 bg-opacity-20 backdrop-blur-sm flex items-center justify-center z-50 p-4 transition-opacity duration-300"
+          onClick={() => setSelectedUser(null)}
+        >
+          <div 
+            className="bg-white rounded-lg p-6 max-w-md w-full relative mx-auto transition-all duration-300 transform scale-100 opacity-100 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
           >
-            <img
-              className="w-24 h-24 object-cover rounded-full mx-auto mb-2"
-              src={usuarioSeleccionado.foto}
-              alt={usuarioSeleccionado.nombre}
-            />
-            <h2 className="text-xl font-bold mb-4">
-              {usuarioSeleccionado.nombre} {usuarioSeleccionado.apellidos}
+            <h2 className="text-xl font-bold mb-4 text-center">
+              {selectedUser.nombre} {selectedUser.apellidos}
             </h2>
-            <p>
-              <strong>Ocupación:</strong> {usuarioSeleccionado.ocupacion}
-            </p>
-            <p>
-              <strong>Perfil:</strong> {usuarioSeleccionado.perfil}
-            </p>
-            <p>
-              <strong>Correo:</strong> {usuarioSeleccionado.correo}
-            </p>
-            <p>
-              <strong>Intereses:</strong> {usuarioSeleccionado.intereses}
-            </p>
+            
+            {/* Imagen del usuario en el modal */}
+            <div className="flex justify-center mb-4">
+              {selectedUser.foto ? (
+                <img
+                  src={selectedUser.foto}
+                  alt={`${selectedUser.nombre} ${selectedUser.apellidos}`}
+                  className="w-48 h-48 object-cover rounded-full border-4 border-white shadow-lg"
+                />
+              ) : (
+                <div className="w-48 h-48 bg-gray-200 rounded-full flex items-center justify-center border-4 border-white shadow-lg">
+                  <span className="text-gray-500">Sin imagen</span>
+                </div>
+              )}
+            </div>
+            
+            <div className="space-y-3 text-center">
+              <p><span className="font-semibold">Ocupación:</span> {selectedUser.ocupacion}</p>
+              <p><span className="font-semibold">Perfil:</span> {selectedUser.perfil}</p>
+              <p><span className="font-semibold">Correo:</span> {selectedUser.correo}</p>
+            </div>
             <button
-              onClick={cerrarModal}
-              className="mt-4 px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
+              className="absolute top-2 right-3 text-gray-500 font-bold hover:text-black text-2xl transition-colors duration-200"
+              onClick={() => setSelectedUser(null)}
             >
-              Cerrar
+              &times;
             </button>
-          </motion.div>
-        )}
-      </ReactModal>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
